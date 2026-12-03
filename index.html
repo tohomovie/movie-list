@@ -204,4 +204,360 @@
         }
 
         /* ===== スマホ向け最適化（768px未満） ===== */
-        @media (max-width: 767
+        @media (max-width: 767.98px) {
+            /* カテゴリボタンを1行の横スワイプに変更 */
+            .category-scroll {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                padding-bottom: 4px;
+                scrollbar-width: none;
+            }
+            .category-scroll::-webkit-scrollbar {
+                display: none;
+            }
+
+            .movie-card .card-body {
+                padding: 0.65rem;
+            }
+            .movie-title {
+                font-size: 0.9rem;
+            }
+            .movie-meta {
+                font-size: 0.72rem;
+            }
+            /* 概要は3行で省略し、タップで全文表示 */
+            .movie-summary {
+                font-size: 0.76rem;
+                display: -webkit-box;
+                -webkit-line-clamp: 3;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+                cursor: pointer;
+            }
+            .movie-summary.expanded {
+                display: block;
+                -webkit-line-clamp: unset;
+            }
+            .movie-card .btn {
+                font-size: 0.78rem;
+                padding: 0.38rem 0.5rem;
+            }
+            .service-badge {
+                top: 6px;
+                left: 6px;
+                font-size: 0.65rem;
+                padding: 2px 6px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <nav class="navbar py-2 py-md-3">
+            <div class="container">
+                <a class="navbar-brand" href="#">映像分析 作品まとめ</a>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container py-3 py-md-4">
+            <div class="page-header mb-3 mb-md-4 d-flex justify-content-between align-items-end flex-wrap gap-2">
+                <h1 class="h4 h3-md mb-0 fw-bold text-white">作品一覧</h1>
+                <span class="small" style="color: #a3a3a3;" id="countLabel">読み込み中...</span>
+            </div>
+
+            <!-- エラー表示エリア -->
+            <div id="errorBox" class="alert alert-dark border-secondary text-light d-none"></div>
+
+            <!-- 絞り込み・検索エリア -->
+            <div id="controlsArea" class="row g-2 mb-3 mb-md-4 align-items-center d-none">
+                <div class="col-12 col-md-4 order-md-2">
+                    <input type="search" id="searchInput" class="form-control search-box"
+                           placeholder="作品名・監督・概要で検索..." />
+                </div>
+                <div class="col-12 col-md-8 order-md-1">
+                    <div class="category-scroll" id="categoryButtons"></div>
+                </div>
+            </div>
+
+            <!-- ローディング表示 -->
+            <div id="loadingBox" class="loading-box">
+                <div class="spinner-border text-danger mb-3" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <div>スプレッドシートから作品データを読み込んでいます...</div>
+            </div>
+
+            <!-- 作品カード一覧（スマホ2列・タブレット3列・PC4列） -->
+            <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-2 g-sm-3 g-md-4" id="movieGrid"></div>
+        </div>
+    </main>
+
+    <footer class="footer py-3 mt-5">
+        <div class="container text-center">
+            映像分析 作品まとめ
+        </div>
+    </footer>
+
+    <script>
+        // 対象スプレッドシートの設定
+        const SHEET_ID = "1_ZC4j7YUZZ2jeawH_aAdWp5Vwjg94hcSqjhBq-HvRrM";
+        const GID = "1210290150";
+
+        // ブラウザから直接CORSエラーなしで取得できるCSVエンドポイント
+        const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=${GID}&headers=0`;
+
+        let allMovies = [];
+        let selectedCategory = "ALL";
+
+        // セル内改行・ダブルクォートに対応したCSVパーサー
+        function parseCsv(csv) {
+            const result = [];
+            let row = [];
+            let field = "";
+            let inQuotes = false;
+
+            for (let i = 0; i < csv.length; i++) {
+                const c = csv[i];
+                if (inQuotes) {
+                    if (c === '"') {
+                        if (i + 1 < csv.length && csv[i + 1] === '"') {
+                            field += '"';
+                            i++;
+                        } else {
+                            inQuotes = false;
+                        }
+                    } else {
+                        field += c;
+                    }
+                } else {
+                    if (c === '"') {
+                        inQuotes = true;
+                    } else if (c === ',') {
+                        row.push(field);
+                        field = "";
+                    } else if (c === '\r' || c === '\n') {
+                        if (c === '\r' && i + 1 < csv.length && csv[i + 1] === '\n') i++;
+                        row.push(field);
+                        field = "";
+                        result.push(row);
+                        row = [];
+                    } else {
+                        field += c;
+                    }
+                }
+            }
+
+            if (field.length > 0 || row.length > 0) {
+                row.push(field);
+                result.push(row);
+            }
+
+            return result;
+        }
+
+        function getCol(row, index) {
+            return index < row.length ? row[index].trim() : "";
+        }
+
+        function escapeHtml(str) {
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function isSafeUrl(url) {
+            return /^https?:\/\//i.test(url);
+        }
+
+        function renderCategoryButtons(categories) {
+            const container = document.getElementById("categoryButtons");
+            container.innerHTML = "";
+
+            const allBtn = document.createElement("button");
+            allBtn.type = "button";
+            allBtn.className = "btn btn-sm btn-filter active";
+            allBtn.dataset.category = "ALL";
+            allBtn.textContent = "すべて";
+            container.appendChild(allBtn);
+
+            categories.forEach(cat => {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "btn btn-sm btn-filter";
+                btn.dataset.category = cat;
+                btn.textContent = cat;
+                container.appendChild(btn);
+            });
+
+            container.querySelectorAll("button").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    container.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+                    btn.classList.add("active");
+                    selectedCategory = btn.dataset.category;
+                    filterCards();
+                });
+            });
+        }
+
+        function renderCards(movies) {
+            const grid = document.getElementById("movieGrid");
+            grid.innerHTML = "";
+
+            movies.forEach(movie => {
+                const col = document.createElement("div");
+                col.className = "col movie-item";
+                col.dataset.category = movie.category;
+
+                const posterHtml = isSafeUrl(movie.posterUrl)
+                    ? `<img src="${escapeHtml(movie.posterUrl)}" alt="${escapeHtml(movie.title)}" loading="lazy"
+                            onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+                       <div class="poster-placeholder" style="display:none;">NO IMAGE</div>`
+                    : `<div class="poster-placeholder">NO IMAGE</div>`;
+
+                const yearHtml = movie.year ? `<span> / ${escapeHtml(movie.year)}</span>` : "";
+
+                const watchBtnHtml = isSafeUrl(movie.watchUrl)
+                    ? `<a href="${escapeHtml(movie.watchUrl)}" target="_blank" rel="noopener noreferrer"
+                          class="btn btn-sm btn-watch">視聴ページ</a>`
+                    : "";
+
+                const trailerBtnHtml = isSafeUrl(movie.trailerUrl)
+                    ? `<a href="${escapeHtml(movie.trailerUrl)}" target="_blank" rel="noopener noreferrer"
+                          class="btn btn-sm btn-trailer">▶ 予告編</a>`
+                    : "";
+
+                const infoBtnHtml = isSafeUrl(movie.infoUrl)
+                    ? `<a href="${escapeHtml(movie.infoUrl)}" target="_blank" rel="noopener noreferrer"
+                          class="btn btn-sm btn-info-link">作品情報</a>`
+                    : "";
+
+                col.innerHTML = `
+                    <div class="card h-100 movie-card">
+                        <div class="poster-wrapper">
+                            <span class="service-badge">${escapeHtml(movie.category)}</span>
+                            ${posterHtml}
+                        </div>
+                        <div class="card-body d-flex flex-column">
+                            <h2 class="h6 fw-bold mb-1 movie-title">${escapeHtml(movie.title)}</h2>
+                            <div class="movie-meta mb-2">
+                                ${escapeHtml(movie.director)}${yearHtml}
+                            </div>
+                            <p class="movie-summary flex-grow-1 mb-2 mb-md-3" title="タップして全文表示">${escapeHtml(movie.summary)}</p>
+                            <div class="d-grid gap-2 mt-auto">
+                                ${watchBtnHtml}
+                                ${trailerBtnHtml}
+                                ${infoBtnHtml}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // スマホで概要文をタップしたら全文を開閉できるようにする
+                const summaryEl = col.querySelector(".movie-summary");
+                if (summaryEl) {
+                    summaryEl.addEventListener("click", () => {
+                        summaryEl.classList.toggle("expanded");
+                    });
+                }
+
+                grid.appendChild(col);
+            });
+        }
+
+        function filterCards() {
+            const keyword = (document.getElementById("searchInput")?.value || "").toLowerCase();
+            const cards = document.querySelectorAll("#movieGrid .movie-item");
+            const countLabel = document.getElementById("countLabel");
+            let visibleCount = 0;
+
+            cards.forEach(card => {
+                const matchCat = selectedCategory === "ALL" || card.dataset.category === selectedCategory;
+                const matchText = card.innerText.toLowerCase().includes(keyword);
+                const show = matchCat && matchText;
+                card.style.display = show ? "" : "none";
+                if (show) visibleCount++;
+            });
+
+            if (countLabel) {
+                countLabel.textContent = `${visibleCount} 作品を表示中`;
+            }
+        }
+
+        async function loadMovies() {
+            const loadingBox = document.getElementById("loadingBox");
+            const errorBox = document.getElementById("errorBox");
+            const controlsArea = document.getElementById("controlsArea");
+            const countLabel = document.getElementById("countLabel");
+
+            try {
+                const response = await fetch(CSV_URL);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const csvText = await response.text();
+                const rows = parseCsv(csvText);
+
+                let currentCategory = "その他";
+                const categories = [];
+                const movies = [];
+
+                // 1行目がヘッダー（「作品名」など）ならスキップ
+                const startIndex = (rows.length > 0 && getCol(rows[0], 0) === "作品名") ? 1 : 0;
+
+                for (let i = startIndex; i < rows.length; i++) {
+                    const row = rows[i];
+                    if (row.length === 0 || row.every(cell => !cell.trim())) {
+                        continue;
+                    }
+
+                    const col0 = getCol(row, 0);
+                    const isCategoryRow = col0 !== "" && row.slice(1).every(cell => !cell.trim());
+
+                    if (isCategoryRow) {
+                        currentCategory = col0;
+                        if (!categories.includes(currentCategory)) {
+                            categories.push(currentCategory);
+                        }
+                        continue;
+                    }
+
+                    movies.push({
+                        category:   currentCategory,
+                        title:      getCol(row, 0),
+                        director:   getCol(row, 1),
+                        year:       getCol(row, 2),
+                        summary:    getCol(row, 3),
+                        infoUrl:    getCol(row, 4),
+                        watchUrl:   getCol(row, 5),
+                        posterUrl:  getCol(row, 6), // G列（ポスターURL）
+                        trailerUrl: getCol(row, 7)  // H列（予告編URL）
+                    });
+                }
+
+                allMovies = movies;
+                renderCategoryButtons(categories);
+                renderCards(allMovies);
+
+                loadingBox.classList.add("d-none");
+                controlsArea.classList.remove("d-none");
+                countLabel.textContent = `全 ${allMovies.length} 作品`;
+            } catch (err) {
+                loadingBox.classList.add("d-none");
+                countLabel.textContent = "読み込みエラー";
+                errorBox.classList.remove("d-none");
+                errorBox.textContent =
+                    `スプレッドシートの読み込みに失敗しました。共有設定が「リンクを知っている全員（閲覧者）」になっているか確認してください。（詳細: ${err.message}）`;
+            }
+        }
+
+        document.getElementById("searchInput").addEventListener("input", filterCards);
+        loadMovies();
+    </script>
+</body>
+</html>
