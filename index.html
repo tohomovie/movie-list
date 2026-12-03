@@ -130,12 +130,6 @@
             color: #141414;
             border-color: #ffffff;
         }
-        .btn-info-link {
-            background-color: #2f2f2f;
-            color: #e5e5e5;
-            border: 1px solid #454545;
-        }
-        .btn-info-link:hover { background-color: #404040; color: #ffffff; }
         .loading-box { color: #a3a3a3; padding: 4rem 1rem; text-align: center; }
 
         @media (max-width: 767.98px) {
@@ -326,11 +320,6 @@
                           class="btn btn-sm btn-trailer">▶ 予告編</a>`
                     : "";
 
-                const infoBtnHtml = isSafeUrl(movie.infoUrl)
-                    ? `<a href="${escapeHtml(movie.infoUrl)}" target="_blank" rel="noopener noreferrer"
-                          class="btn btn-sm btn-info-link">作品情報</a>`
-                    : "";
-
                 col.innerHTML = `
                     <div class="card h-100 movie-card">
                         <div class="poster-wrapper">
@@ -344,7 +333,6 @@
                             <div class="d-grid gap-2 mt-auto">
                                 ${watchBtnHtml}
                                 ${trailerBtnHtml}
-                                ${infoBtnHtml}
                             </div>
                         </div>
                     </div>
@@ -409,7 +397,7 @@
                         director:   getCol(row, 1), // B列
                         year:       getCol(row, 2), // C列
                         summary:    getCol(row, 3), // D列
-                        infoUrl:    getCol(row, 4), // E列
+                        // E列（作品情報）は非表示のためスキップ
                         watchUrl:   getCol(row, 5), // F列
                         posterUrl:  getCol(row, 6), // G列
                         trailerUrl: getCol(row, 7)  // H列（予告編URL）
